@@ -1,4 +1,6 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 
 // Checks for old-style sermonbrowser options (prior to 0.43)
 function sb_upgrade_options () {

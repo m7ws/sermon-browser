@@ -1,5 +1,22 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 define ('SB_AJAX', true);
+
+// Every request must come from a logged-in user, from one of SermonBrowser's own pages
+if (!is_user_logged_in() || !check_ajax_referer('sermon_browser_ajax', 'sb_ajax_nonce', false))
+	wp_die(__('Access denied.', 'sermon-browser'), '', array('response' => 403));
+
+// These match the permissions of the pages that make each request
+if (isset($_POST['pname']) || isset($_POST['sname']) || isset($_POST['ssname'])) {
+	$sb_editing = isset($_POST['pid']) || isset($_POST['sid']) || isset($_POST['ssid']);
+	$sb_allowed = current_user_can('manage_categories') || (!$sb_editing && current_user_can('publish_posts'));
+} elseif (isset($_POST['fetch']))
+	$sb_allowed = current_user_can('publish_posts') || current_user_can('publish_pages');
+else
+	$sb_allowed = current_user_can('upload_files');
+if (!$sb_allowed)
+	wp_die(__('Access denied.', 'sermon-browser'), '', array('response' => 403));
 
 // Throughout this plugin, p stands for preacher, s stands for service and ss stands for series
 if (isset($_POST['pname'])) { // preacher
@@ -62,8 +79,13 @@ if (isset($_POST['pname'])) { // preacher
 	$fname = sanitize_file_name($_POST['fname']);
 	if (isset($_POST['fid'])) {
 		$fid = (int) $_POST['fid'];
-		$oname = isset($_POST['oname']) ? sanitize_file_name($_POST['oname']) : '';
 		if (isset($_POST['del'])) {
+			// The name must belong to the record being deleted
+			$fname = $wpdb->get_var($wpdb->prepare("SELECT name FROM {$wpdb->prefix}sb_stuff WHERE id = %d AND type = 'file'", $fid));
+			if (is_null($fname) || $fname === '' || validate_file($fname) !== 0) {
+				echo 'failed';
+				die();
+			}
 			if (!file_exists(SB_ABSPATH.sb_get_option('upload_dir').$fname) || unlink(SB_ABSPATH.sb_get_option('upload_dir').$fname)) {
 				$wpdb->query("DELETE FROM {$wpdb->prefix}sb_stuff WHERE id = {$fid};");
 				echo 'deleted';
@@ -73,18 +95,9 @@ if (isset($_POST['pname'])) { // preacher
 				die();
 			}
 		} else {
-			if (IS_MU) {
-				$file_allowed = FALSE;
-				$allowed_extensions = explode(" ", get_site_option("upload_filetypes"));
-				foreach ($allowed_extensions as $ext) {
-					if (substr(strtolower($fname), -(strlen($ext)+1)) == ".".strtolower($ext))
-						$file_allowed = TRUE;
-				}
-			} else {
-				$file_allowed = TRUE;
-			}
-			if ($file_allowed) {
-				if ((validate_file (sb_get_option('upload_dir').$_POST['oname']) === 0) && !is_writable(SB_ABSPATH.sb_get_option('upload_dir').$fname) && rename(SB_ABSPATH.sb_get_option('upload_dir').$oname, SB_ABSPATH.sb_get_option('upload_dir').$fname)) {
+			if (sb_is_allowed_file($fname)) {
+				$oname = $wpdb->get_var($wpdb->prepare("SELECT name FROM {$wpdb->prefix}sb_stuff WHERE id = %d AND type = 'file'", $fid));
+				if (!empty($oname) && validate_file($oname) === 0 && !file_exists(SB_ABSPATH.sb_get_option('upload_dir').$fname) && rename(SB_ABSPATH.sb_get_option('upload_dir').$oname, SB_ABSPATH.sb_get_option('upload_dir').$fname)) {
 					$wpdb->query($wpdb->prepare("UPDATE {$wpdb->prefix}sb_stuff SET name = %s WHERE id = $fid;", $fname));
 					echo 'renamed';
 					die();
@@ -117,7 +130,7 @@ if (isset($_POST['pname'])) { // preacher
 	LEFT JOIN {$wpdb->prefix}sb_services as s ON m.service_id = s.id
 	LEFT JOIN {$wpdb->prefix}sb_series as ss ON m.series_id = ss.id
 	WHERE 1=1 {$cond}
-	ORDER BY m.datetime desc, s.time desc LIMIT {$st}, ".sb_sermons_per_page());
+	ORDER BY m.datetime desc, s.time desc LIMIT ".max(0, $st).", ".sb_sermons_per_page());
 
 	$cnt = $wpdb->get_var("SELECT FOUND_ROWS()");
 	$i = 0;
@@ -133,8 +146,8 @@ if (isset($_POST['pname'])) { // preacher
 			<td><?php echo sb_sermon_stats($sermon->id) ?></td>
 			<td style="text-align:center">
 				<?php //Security check
-						if (current_user_can('edit_posts')) { ?>
-						<a href="<?php echo admin_url("admin.php?page=sermon-browser/new_sermon.php&mid={$sermon->id}"); ?>"><?php _e('Edit', 'sermon-browser') ?></a> | <a onclick="return confirm('Are you sure?')" href="<?php echo admin_url("admin.php?page=sermon-browser/sermon.php&mid={$sermon->id}"); ?>"><?php _e('Delete', 'sermon-browser'); ?></a> |
+						if (current_user_can('publish_posts')) { ?>
+						<a href="<?php echo admin_url("admin.php?page=sermon-browser/new_sermon.php&mid={$sermon->id}"); ?>"><?php _e('Edit', 'sermon-browser') ?></a> | <a onclick="return confirm('Are you sure?')" href="<?php echo wp_nonce_url(admin_url("admin.php?page=sermon-browser/sermon.php&mid={$sermon->id}"), 'sermon_manage_sermons', 'sermon_manage_sermons_nonce'); ?>"><?php _e('Delete', 'sermon-browser'); ?></a> |
 				<?php } ?>
 				<a href="<?php echo sb_display_url().sb_query_char(true).'sermon_id='.$sermon->id;?>">View</a>
 			</td>
@@ -151,10 +164,10 @@ if (isset($_POST['pname'])) { // preacher
 } elseif (isset($_POST['fetchU']) || isset($_POST['fetchL']) || isset($_POST['search'])) { // ajax pagination (uploads)
 	if (isset($_POST['fetchU'])) {
 		$st = (int) $_POST['fetchU'] - 1;
-		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id = 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_sermons_per_page());
+		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id = 0 AND f.type = 'file' ORDER BY f.name LIMIT ".max(0, $st).", ".sb_sermons_per_page());
 	} elseif (isset($_POST['fetchL'])) {
 		$st = (int) $_POST['fetchL'] - 1;
-		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id <> 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_sermons_per_page());
+		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id <> 0 AND f.type = 'file' ORDER BY f.name LIMIT ".max(0, $st).", ".sb_sermons_per_page());
 	} else {
 		$s = sanitize_text_field($_POST['search']);
 		$abc = $wpdb->get_results($wpdb->prepare("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.name LIKE '%%%s%%' AND f.type = 'file' ORDER BY f.name;", $s));
@@ -164,7 +177,7 @@ if (isset($_POST['pname'])) { // preacher
 	<?php foreach ($abc as $file): ?>
 		<tr class="file <?php echo (++$i % 2 == 0) ? 'alternate' : '' ?>" id="<?php echo !empty($_POST['fetchU']) ? '' : 's' ?>file<?php echo $file->id ?>">
 			<th style="text-align:center" scope="row"><?php echo $file->id ?></th>
-			<td id="<?php echo !empty($_POST['fetchU']) ? '' : 's' ?><?php echo $file->id ?>"><?php echo substr($file->name, 0, strrpos($file->name, '.')) ?></td>
+			<td id="<?php echo !empty($_POST['fetchU']) ? '' : 's' ?><?php echo $file->id ?>"><?php echo esc_html(substr($file->name, 0, strrpos($file->name, '.'))) ?></td>
 			<td style="text-align:center"><?php echo isset($filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name']) ? $filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name'] : strtoupper(substr($file->name, strrpos($file->name, '.') + 1)) ?></td>
 			<?php if (!isset($_POST['fetchU'])) { ?><td><?php echo stripslashes((string) $file->title) ?></td><?php } ?>
 			<td style="text-align:center">
@@ -180,7 +193,7 @@ if (isset($_POST['pname'])) { // preacher
 				}
 				</script>
 				<?php if (isset($_POST['fetchU'])) { ?><a id="" href="<?php echo admin_url("admin.php?page=sermon-browser/new_sermon.php&amp;getid3={$file->id}"); ?>"><?php _e('Create sermon', 'sermon-browser') ?></a> | <?php } ?>
-				<a id="link<?php echo $file->id ?>" href="javascript:rename(<?php echo $file->id ?>, '<?php echo $file->name ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo str_replace("'", '', $file->name) ?>', '<?php echo str_replace("'", '', (string) $file->title) ?>');" href="javascript:kill(<?php echo $file->id ?>, '<?php echo $file->name ?>');"><?php _e('Delete', 'sermon-browser') ?></a>
+				<a id="link<?php echo $file->id ?>" href="javascript:rename(<?php echo $file->id ?>, '<?php echo esc_js($file->name) ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo esc_js(str_replace("'", '', $file->name)) ?>', '<?php echo esc_js(str_replace("'", '', (string) $file->title)) ?>');" href="javascript:kill(<?php echo $file->id ?>, '<?php echo esc_js($file->name) ?>');"><?php _e('Delete', 'sermon-browser') ?></a>
 			</td>
 		</tr>
 	<?php endforeach ?>

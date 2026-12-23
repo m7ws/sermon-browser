@@ -2,9 +2,10 @@
 Contributors: mark8barnes
 Donate link: http://www.sermonbrowser.com/donate/
 Tags: sermons, podcast, mp3, church, bible, audio, widget, embed, video, esv, wpmu, preach, iTunes, preacher, listen
-Requires at least: 3.6
-Tested up to: 4.9.8
-Stable tag: trunk
+Requires at least: 5.8
+Tested up to: 7.2
+Requires PHP: 7.4
+Stable tag: 0.46.0
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl.html
 
@@ -337,6 +338,16 @@ Important security fixes. All users should upgrade to this version.
 
 
 == Changelog ==
+
+= 0.46.0 (23 December 2026) =
+* **Compatibility:** Works with PHP 7.4 to 8.5.
+* **Bug fix:** Sermon lists and podcasts were empty on PHP 8.
+* **Bug fix:** Sermon pages stopped with an error, because the Bible text service they used has closed. They now show the reference. Add a free ESV API key on the Options page to show the text.
+* **Bug fix:** Links in a preacher's description are kept when the preacher is edited.
+* **Security:** Permission and nonce checks on all background requests, uploads and deletions.
+* **Security:** Uploads and renames are limited to safe file types.
+* **Security:** External links and downloads are limited to URLs attached to sermons.
+* **Enhancement:** Updates are delivered from GitHub.
 
 = 0.45.22 (29 August 2018) =
 * **Bug fix:** Sermons couldn't be deleted. Now they can.

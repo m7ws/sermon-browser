@@ -1,4 +1,6 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 // Error message for people using the old function
 function display_sermons($options = array()) {
 	echo "This function is now deprecated. Use sb_display_sermons or the sermon browser widget, instead.";
@@ -401,7 +403,7 @@ function sb_add_esv_text ($start, $end) {
 		$api_body = sb_download_page ($esv_url, $header);
 		$decode = json_decode ($api_body);
 		if (is_object($decode) && isset($decode->passages) && is_array($decode->passages)) {
-			return implode ('', $decode->passages);
+			return wp_kses_post(implode ('', $decode->passages));
 		}
 	}
 	return sb_add_other_bibles ($start, $end, 'kjv');
@@ -445,7 +447,7 @@ function sb_add_net_text ($start, $end) {
 			$output .= 	$item->text;
 		}
 	}
-	return "<div class=\"net\">\r<h2>".sb_tidy_reference ($start, $end)."</h2><p>{$output} (<a href=\"http://net.bible.org/?{$reference}\">NET Bible</a>)</p></div>";
+	return "<div class=\"net\">\r<h2>".sb_tidy_reference ($start, $end)."</h2><p>".wp_kses_post($output)." (<a href=\"http://net.bible.org/?{$reference}\">NET Bible</a>)</p></div>";
 }
 
 //Returns just the reference for Bible versions whose text is no longer available.
@@ -929,7 +931,7 @@ function sb_print_filters($filter) {
 
 		$more_applied = array();
 		$output = str_replace ('*preacher*', isset($preachers[0]->name) ? $preachers[0]->name : '', $output);
-		$output = str_replace ('*book*', isset($_REQUEST['book']) ? esc_html__($_REQUEST['book'], 'sermon-browser') : '', $output);
+		$output = str_replace ('*book*', isset($_REQUEST['book']) ? esc_html(__(sanitize_text_field($_REQUEST['book']), 'sermon-browser')) : '', $output);
 		$output = str_replace ('*service*', isset($services[0]->name) ? $services[0]->name : '', $output);
 		$output = str_replace ('*series*', isset($series[0]->name) ? $series[0]->name : '', $output);
 
@@ -986,7 +988,7 @@ function sb_print_filters($filter) {
 			__('Descending', 'sermon-browser') => 'desc',
 		);
 		$csb = isset($_REQUEST['sortby']) ? sanitize_text_field($_REQUEST['sortby']) : 'm.datetime';
-		$cd = (isset($_REQUEST['dir']) && (strtolower($_REQUEST['dir']) == 'asc' || strtolower($_REQUEST['dir']) == 'desc')) ? $_REQUEST['dir'] : 'desc';
+		$cd = (isset($_REQUEST['dir']) && in_array($_REQUEST['dir'], array('asc', 'desc'), true)) ? $_REQUEST['dir'] : 'desc';
 		?>
 		<span class="inline_controls"><a href="#" id="show_hide_filter"></a></span>
 		<div id="mainfilter">
@@ -1031,13 +1033,13 @@ function sb_print_filters($filter) {
 						</tr>
 						<tr>
 							<td class="fieldname"><?php _e('Start date', 'sermon-browser') ?></td>
-							<td class="field"><input type="text" name="date" id="date" value="<?php echo (isset($_REQUEST['date']) ? esc_html($_REQUEST['date']) : '') ?>" /></td>
+							<td class="field"><input type="text" name="date" id="date" value="<?php echo (isset($_REQUEST['date']) ? esc_attr(sanitize_text_field(wp_unslash($_REQUEST['date']))) : '') ?>" /></td>
 							<td class="fieldname rightcolumn"><?php _e('End date', 'sermon-browser') ?></td>
-							<td class="field"><input type="text" name="enddate" id="enddate" value="<?php echo (isset($_REQUEST['enddate']) ? esc_html($_REQUEST['enddate']) : '') ?>" /></td>
+							<td class="field"><input type="text" name="enddate" id="enddate" value="<?php echo (isset($_REQUEST['enddate']) ? esc_attr(sanitize_text_field(wp_unslash($_REQUEST['enddate']))) : '') ?>" /></td>
 						</tr>
 						<tr>
 							<td class="fieldname"><?php _e('Keywords', 'sermon-browser') ?></td>
-							<td class="field" colspan="3"><input style="width: 98.5%" type="text" id="title" name="title" value="<?php echo (isset($_REQUEST['title']) ? esc_html($_REQUEST['title']) : '') ?>" /></td>
+							<td class="field" colspan="3"><input style="width: 98.5%" type="text" id="title" name="title" value="<?php echo (isset($_REQUEST['title']) ? esc_attr(sanitize_text_field(wp_unslash($_REQUEST['title']))) : '') ?>" /></td>
 						</tr>
 						<tr>
 							<td class="fieldname"><?php _e('Sort by', 'sermon-browser') ?></td>

@@ -1,4 +1,6 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 function sb_install() {
 	global $wpdb;
 	$sermonUploadDir = sb_get_default('sermon_path');

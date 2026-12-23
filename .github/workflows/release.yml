@@ -1,0 +1,30 @@
+# Push a tag such as v0.46.1 to publish a release that WordPress sites will offer as an update.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check, build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          field() { sed -n "s/^$1: *//p" sermon.php | head -1 | tr -d '\r'; }
+          VERSION="${TAG#v}"
+          [ "$(field Version)" = "$VERSION" ] || { echo "Version header doesn't match $TAG"; exit 1; }
+          grep -q "define('SB_CURRENT_VERSION', '$VERSION')" sermon.php || { echo "SB_CURRENT_VERSION doesn't match $TAG"; exit 1; }
+          find . -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+          git archive --format=zip --prefix=sermon-browser/ -o sermon-browser.zip HEAD
+          TESTED="$(sed -n 's/^Tested up to: *//p' readme.txt | head -1 | tr -d '\r')"
+          jq -n --arg version "$VERSION" --arg requires "$(field 'Requires at least')" \
+            --arg requires_php "$(field 'Requires PHP')" --arg tested "$TESTED" \
+            '{version: $version, requires: $requires, requires_php: $requires_php, tested: $tested}' > update.json
+          cat update.json
+          gh release create "$TAG" sermon-browser.zip update.json --title "$VERSION" --generate-notes

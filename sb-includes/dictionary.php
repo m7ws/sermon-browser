@@ -1,4 +1,6 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 
 function sb_search_results_dictionary() {
 	return array(

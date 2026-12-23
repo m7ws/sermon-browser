@@ -1,4 +1,6 @@
 <?php
+if (!defined('ABSPATH'))
+	exit;
 // Outputs sermon-browser styles as a CSS file
 
 header('Content-Type: text/css');

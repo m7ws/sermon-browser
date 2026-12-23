@@ -56,6 +56,8 @@ The frontend output is inserted by sb_shortcode
 * Sets version constants and basic Wordpress hooks.
 * @package common_functions
 */
+if (!defined('ABSPATH'))
+	exit;
 define('SB_CURRENT_VERSION', '0.46.0');
 define('SB_DATABASE_VERSION', '1.7');
 sb_define_constants();
@@ -84,11 +86,11 @@ function sb_hijack() {
 
 	//Forces sermon download of local file
 	if (isset($_GET['download']) AND isset($_GET['file_name'])) {
-		$file_name = esc_sql(rawurldecode($_GET['file_name']));
-		$file_name = $wpdb->get_var("SELECT name FROM {$wpdb->prefix}sb_stuff WHERE name='{$file_name}'");
+		$file_name = sb_find_stuff('file', $_GET['file_name']);
 		if (!is_null($file_name)) {
 			header("Content-Type: application/octet-stream");
-			header('Content-Disposition: attachment; filename="'.$file_name.'"');
+			header('Content-Disposition: attachment; filename="'.str_replace(array('"', "\r", "\n"), '', $file_name).'"');
+			header('X-Content-Type-Options: nosniff');
 			sb_increase_download_count ($file_name);
 			$file_name = SB_ABSPATH.sb_get_option('upload_dir').$file_name;
 			$filesize = filesize($file_name);
@@ -97,47 +99,92 @@ function sb_hijack() {
 			sb_output_file($file_name);
 			die();
 		} else
-			wp_die(htmlentities(rawurldecode($_GET['file_name'])).' '.__('not found', 'sermon-browser'), __('File not found', 'sermon-browser'), array('response' => 404));
+			wp_die(esc_html(is_string($_GET['file_name']) ? wp_unslash($_GET['file_name']) : '').' '.__('not found', 'sermon-browser'), __('File not found', 'sermon-browser'), array('response' => 404));
 	}
 
 	//Forces sermon download of external URL
-	if (isset($_REQUEST['download']) AND isset($_REQUEST['url'])) {
-		$url = rawurldecode($_GET['url']);
+	if (isset($_GET['download']) AND isset($_GET['url'])) {
+		// Only URLs attached to a sermon, so the site can't be used as an open proxy
+		$url = sb_find_stuff('url', $_GET['url']);
+		if (is_null($url))
+			wp_die(__('URL not found', 'sermon-browser'), __('URL not found', 'sermon-browser'), array('response' => 404));
 		require_once (ABSPATH.'wp-admin/includes/file.php');
 		$downloaded_file = download_url($url);
 		if (is_wp_error ($downloaded_file)) {
-			wp_die(htmlentities(rawurldecode($_GET['url'])).' '.__('not found', 'sermon-browser'), __('URL not found', 'sermon-browser'), array('response' => 404));
+			wp_die(esc_html($url).' '.__('not found', 'sermon-browser'), __('URL not found', 'sermon-browser'), array('response' => 404));
 		}
 		header ('Content-Type: '.mime_content_type($downloaded_file));
-		header ('Content-Disposition: attachment; filename="'.basename($url).'"');
+		header ('Content-Disposition: attachment; filename="'.sanitize_file_name(basename((string) parse_url($url, PHP_URL_PATH))).'"');
+		header ('X-Content-Type-Options: nosniff');
 		header ('Content-Length: '.filesize($downloaded_file));
 		sb_increase_download_count($url);
 		sb_output_file($downloaded_file);
-		unset($downloaded_file);
+		@unlink($downloaded_file);
 		die();
 	}
 
 	//Returns local file (doesn't force download)
 	if (isset($_GET['show']) AND isset($_GET['file_name'])) {
 		global $filetypes;
-		$file_name = esc_sql(rawurldecode($_GET['file_name']));
-		$file_name = $wpdb->get_var("SELECT name FROM {$wpdb->prefix}sb_stuff WHERE name='{$file_name}'");
+		$file_name = sb_find_stuff('file', $_GET['file_name']);
 		if (!is_null($file_name)) {
 			$url = sb_get_option('upload_url').$file_name;
 			sb_increase_download_count ($file_name);
 			header("Location: ".$url);
 			die();
 		} else
-			wp_die(htmlentities(rawurldecode($_GET['file_name'])).' '.__('not found', 'sermon-browser'), __('File not found', 'sermon-browser'), array('response' => 404));
+			wp_die(esc_html(is_string($_GET['file_name']) ? wp_unslash($_GET['file_name']) : '').' '.__('not found', 'sermon-browser'), __('File not found', 'sermon-browser'), array('response' => 404));
 	}
 
 	//Returns contents of external URL(doesn't force download)
-	if (isset($_REQUEST['show']) AND isset($_REQUEST['url'])) {
-		$url = rawurldecode($_GET['url']);
+	if (isset($_GET['show']) AND isset($_GET['url'])) {
+		// Only URLs attached to a sermon, so the site can't be used to disguise links to other sites
+		$url = sb_find_stuff('url', $_GET['url']);
+		if (is_null($url))
+			wp_die(__('URL not found', 'sermon-browser'), __('URL not found', 'sermon-browser'), array('response' => 404));
 		sb_increase_download_count ($url);
 		header('Location: '.$url);
 		die();
 	}
+}
+
+/**
+* Looks up the name of an attached file or URL, exactly as stored
+*
+* @param string $type 'file' or 'url'
+* @param mixed $name as received in the request
+* @return string|null
+*/
+function sb_find_stuff ($type, $name) {
+	global $wpdb;
+	if (!is_string($name))
+		return null;
+	$name = wp_unslash($name);
+	foreach (array_unique(array($name, rawurldecode($name))) as $try) {
+		$found = $wpdb->get_var($wpdb->prepare("SELECT name FROM {$wpdb->prefix}sb_stuff WHERE type = %s AND name = %s LIMIT 1", $type, $try));
+		if (!is_null($found) && ($type == 'url' || validate_file($found) === 0))
+			return $found;
+	}
+	return null;
+}
+
+/**
+* Checks whether a file name has a type that's safe to keep in the upload folder
+*
+* Accepts the types WordPress allows, plus those in filetypes.php. Nothing that a web server might run.
+* @param string $filename
+* @return bool
+*/
+function sb_is_allowed_file ($filename) {
+	if (preg_match('/\.(php\d*|phtml|phar|pht|phps|cgi|pl|py|sh|asp|aspx|jsp|htaccess|user\.ini|html?|svg|js)(\.|$)/i', $filename))
+		return false;
+	if (IS_MU)
+		$allowed = explode(' ', strtolower(get_site_option('upload_filetypes')));
+	else {
+		require (SB_INCLUDES_DIR.'/filetypes.php');
+		$allowed = array_merge(array_keys($filetypes), explode('|', implode('|', array_keys(get_allowed_mime_types()))));
+	}
+	return in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), $allowed, true);
 }
 
 /**
@@ -292,7 +339,7 @@ function sb_return_kbytes($val) {
 */
 function sb_sermon_stats($sermonid) {
 	global $wpdb;
-	$stats = $wpdb->get_var("SELECT SUM(count) FROM ".$wpdb->prefix."sb_stuff WHERE sermon_id=".$sermonid);
+	$stats = $wpdb->get_var("SELECT SUM(count) FROM ".$wpdb->prefix."sb_stuff WHERE sermon_id=".(int) $sermonid);
 	if ($stats > 0)
 		return $stats;
 }
@@ -402,6 +449,8 @@ function sb_display_url() {
 */
 function sb_footer_stats() {
 	global $wpdb;
+	if (!current_user_can('manage_options'))
+		return;
 	echo '<!-- ';
 	echo($wpdb->num_queries.' queries. '.timer_stop().' seconds.');
 	echo chr(13);
@@ -580,9 +629,9 @@ function sb_get_option($type) {
 			$options = get_option('sermonbrowser_options');
 			if ($options === FALSE)
 				return FALSE;
-			$sermonbrowser_options = unserialize(base64_decode($options));
+			$sermonbrowser_options = unserialize(base64_decode($options), array('allowed_classes' => false));
 			if ($sermonbrowser_options === FALSE)
-				wp_die ('Failed to get SermonBrowser options '.base64_decode(get_option('sermonbrowser_options')));
+				wp_die ('Failed to get SermonBrowser options');
 		}
 		if (isset($sermonbrowser_options[$type]))
 			return $sermonbrowser_options[$type];
@@ -609,9 +658,9 @@ function sb_update_option($type, $val) {
 		if (!$sermonbrowser_options) {
 			$options = get_option('sermonbrowser_options');
 			if ($options !== FALSE) {
-				$sermonbrowser_options = unserialize(base64_decode($options));
+				$sermonbrowser_options = unserialize(base64_decode($options), array('allowed_classes' => false));
 				if ($sermonbrowser_options === FALSE)
-					wp_die ('Failed to get SermonBrowser options '.base64_decode(get_option('sermonbrowser_options')));
+					wp_die ('Failed to get SermonBrowser options');
 			}
 		}
 		if (!isset($sermonbrowser_options[$type]) || $sermonbrowser_options[$type] !== $val) {
@@ -638,7 +687,7 @@ function sb_special_option_names() {
 * @param string $mode
 * return bool
 */
-function sb_mkdir($pathname, $mode=0777) {
+function sb_mkdir($pathname, $mode=0755) {
 	is_dir(dirname($pathname)) || sb_mkdir(dirname($pathname), $mode);
 	@mkdir($pathname, $mode);
 	return @chmod($pathname, $mode);
@@ -812,7 +861,7 @@ function sb_create_multi_sermon_query ($filter, $order, $page = 1, $limit = 0, $
 */
 function sb_default_time($service) {
 	global $wpdb;
-	$sermon_time = $wpdb->get_var("SELECT time FROM {$wpdb->prefix}sb_services WHERE id='{$service}'");
+	$sermon_time = $wpdb->get_var("SELECT time FROM {$wpdb->prefix}sb_services WHERE id='".(int) $service."'");
 	if (isset($sermon_time)) {
 		return $sermon_time;
 	} else {
