@@ -1,0 +1,6 @@
+# Never commit site data
+*.sql
+*.sql.gz
+.DS_Store
+/old-sermon-browser/
+/build/
