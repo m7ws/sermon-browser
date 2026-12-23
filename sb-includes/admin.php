@@ -239,7 +239,7 @@ function sb_options() {
 		<tr>
 		<?php
 				$template = sb_get_option ('single_template');
-				if (!sb_get_option ('esv_api_key') && strpos ($template, '[esvtext]') !==NULL) {
+				if (!sb_get_option ('esv_api_key') && strpos ($template, '[esvtext]') !== false) {
 					$extra_text = __ ('<br/>Without an API key, your site will display text from the KJV, instead.', 'sermon-browser');
 				} else {
 					$extra_text = '';
@@ -596,7 +596,8 @@ function sb_manage_preachers() {
 			{echo '<div id="message" class="updated fade"><p><b>'.__("You cannot delete this preacher until you first delete any sermons they have preached.", 'sermon-browser').'</b></div>';}
 		else {
 			$p = $wpdb->get_row("SELECT image FROM {$wpdb->prefix}sb_preachers WHERE id = $die");
-			@unlink(SB_ABSPATH.sb_get_option('upload_dir').'images/'.$p->image);
+			if ($p && $p->image != '')
+				@unlink(SB_ABSPATH.sb_get_option('upload_dir').'images/'.basename($p->image));
 			$wpdb->query("DELETE FROM {$wpdb->prefix}sb_preachers WHERE id = $die");
 		}
 	}
@@ -621,7 +622,7 @@ function sb_manage_preachers() {
 				{echo '<div id="message" class="updated fade"><p><b>'.__("The images folder is not writeable. You won't be able to upload images.", 'sermon-browser').'</b></div>';}
 		?>
 		<form method="post" enctype="multipart/form-data">
-		<input type="hidden" name="pid" value="<?php echo (int) $_GET['pid'] ?>">
+		<input type="hidden" name="pid" value="<?php echo isset($_GET['pid']) ? (int) $_GET['pid'] : 0 ?>">
 		<fieldset>
 			<table class="widefat">
 				<tr>
@@ -906,22 +907,21 @@ function sb_files() {
 		$url = esc_url($_POST['url']);
 		$valid_url = false;
 		if(ini_get('allow_url_fopen')) {
-			$headers = array_change_key_case(get_headers($url, 1),CASE_LOWER);
+			$headers = @get_headers($url, 1);
 			$matches = array();
-			$matched = preg_match('#HTTP/\d+\.\d+ (\d+)#', $headers[0], $matches);
+			$matched = is_array($headers) && preg_match('#HTTP/\d+(?:\.\d+)? (\d+)#', $headers[0], $matches);
 			if ($matched && $matches[1] == '200') {
 				if ($_POST['import_type'] == 'download') {
 					$filename = substr($url, strrpos ($url, '/')+1);
-					$filename = substr($filename, 0, strrpos ($filename, '?'));
+					$filename = strtok($filename, '?');
 					if (file_exists(SB_ABSPATH.sb_get_option('upload_dir').$filename))
 						{echo '<div id="message" class="updated fade"><p><b>'.sprintf(__('File %s already exists', 'sermon-browser'), $filename).'</b></div>';}
 					else {
 						$file = @fopen(SB_ABSPATH.sb_get_option('upload_dir').$filename, 'wb');
 						$remote_file = @fopen($url, 'r');
-						$remote_contents = '';
-						while (!feof($remote_file))
-							{$remote_contents .= fread($remote_file, 8192);}
-						fwrite($file, $remote_contents);
+						if (!$file || !$remote_file)
+							wp_die(__('Could not save uploaded file. Please try again.', 'sermon-browser'));
+						stream_copy_to_stream($remote_file, $file);
 						fclose($remote_file);
 						fclose($file);
 						$wpdb->query($wpdb->prepare("INSERT INTO {$wpdb->prefix}sb_stuff VALUES (null, 'file', %s, 0, 0, 0)", $filename));
@@ -1055,14 +1055,14 @@ function sb_files() {
 			jQuery.post('<?php echo admin_url('admin.php?page=sermon-browser/uploads.php'); ?>', {fetchU: st + 1, sermon: 1}, function(r) {
 				if (r) {
 					jQuery('#the-list-u').html(r);
-					if (st >= <?php echo sb_get_option('sermons_per_page') ?>) {
-						x = st - <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st >= <?php echo sb_sermons_per_page() ?>) {
+						x = st - <?php echo sb_sermons_per_page() ?>;
 						jQuery('#uleft').html('<a href="javascript:fetchU(' + x + ')">&laquo; <?php _e('Previous', 'sermon-browser') ?></a>');
 					} else {
 						jQuery('#uleft').html('');
 					}
-					if (st + <?php echo sb_get_option('sermons_per_page') ?> <= <?php echo $cntu ?>) {
-						y = st + <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st + <?php echo sb_sermons_per_page() ?> <= <?php echo $cntu ?>) {
+						y = st + <?php echo sb_sermons_per_page() ?>;
 						jQuery('#uright').html('<a href="javascript:fetchU(' + y + ')"><?php _e('Next', 'sermon-browser') ?> &raquo;</a>');
 					} else {
 						jQuery('#uright').html('');
@@ -1074,14 +1074,14 @@ function sb_files() {
 			jQuery.post('<?php echo admin_url('admin.php?page=sermon-browser/files.php'); ?>', {fetchL: st + 1, sermon: 1}, function(r) {
 				if (r) {
 					jQuery('#the-list-l').html(r);
-					if (st >= <?php echo sb_get_option('sermons_per_page') ?>) {
-						x = st - <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st >= <?php echo sb_sermons_per_page() ?>) {
+						x = st - <?php echo sb_sermons_per_page() ?>;
 						jQuery('#left').html('<a href="javascript:fetchL(' + x + ')">&laquo; <?php _e('Previous', 'sermon-browser') ?></a>');
 					} else {
 						jQuery('#left').html('');
 					}
-					if (st + <?php echo sb_get_option('sermons_per_page') ?> <= <?php echo $cntl ?>) {
-						y = st + <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st + <?php echo sb_sermons_per_page() ?> <= <?php echo $cntl ?>) {
+						y = st + <?php echo sb_sermons_per_page() ?>;
 						jQuery('#right').html('<a href="javascript:fetchL(' + y + ')"><?php _e('Next', 'sermon-browser') ?> &raquo;</a>');
 					} else {
 						jQuery('#right').html('');
@@ -1160,13 +1160,14 @@ function sb_files() {
 			</tr>
 			</thead>
 			<tbody id="the-list-l">
+				<?php $i = 0 ?>
 				<?php if (is_array($linked)): ?>
 					<?php foreach ($linked as $file): ?>
 						<tr class="file <?php echo (++$i % 2 == 0) ? 'alternate' : '' ?>" id="file<?php echo $file->id ?>">
 							<th style="text-align:center" scope="row"><?php echo $file->id ?></th>
 							<td id="<?php echo $file->id ?>"><?php echo substr($file->name, 0, strrpos($file->name, '.')) ?></td>
 							<td style="text-align:center"><?php echo isset($filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name']) ? $filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name'] : strtoupper(substr($file->name, strrpos($file->name, '.') + 1)) ?></td>
-							<td><?php echo stripslashes($file->title) ?></td>
+							<td><?php echo stripslashes((string) $file->title) ?></td>
 							<td style="text-align:center">
 							<script type="text/javascript" language="javascript">
 							function deletelinked_<?php echo $file->id;?>(filename, filesermon) {
@@ -1176,7 +1177,7 @@ function sb_files() {
 								return false;
 							}
 							</script>
-								<a id="link<?php echo $file->id; ?>" href="javascript:rename(<?php echo $file->id; ?>, '<?php echo $file->name ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo str_replace("'", '', $file->name); ?>', '<?php echo str_replace("'", '', $file->title); ?>');" href="javascript:kill(<?php echo $file->id; ?>, '<?php echo $file->name; ?>');"><?php _e('Delete', 'sermon-browser'); ?></a>
+								<a id="link<?php echo $file->id; ?>" href="javascript:rename(<?php echo $file->id; ?>, '<?php echo $file->name ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo str_replace("'", '', $file->name); ?>', '<?php echo str_replace("'", '', (string) $file->title); ?>');" href="javascript:kill(<?php echo $file->id; ?>, '<?php echo $file->name; ?>');"><?php _e('Delete', 'sermon-browser'); ?></a>
 							</td>
 						</tr>
 					<?php endforeach ?>
@@ -1217,11 +1218,11 @@ function sb_files() {
 		<br style="clear:both">
 	</div>
 	<script>
-		<?php if ($cntu > sb_get_option('sermons_per_page')): ?>
-			jQuery('#uright').html('<a href="javascript:fetchU(<?php echo sb_get_option('sermons_per_page') ?>)">Next &raquo;</a>');
+		<?php if ($cntu > sb_sermons_per_page()): ?>
+			jQuery('#uright').html('<a href="javascript:fetchU(<?php echo sb_sermons_per_page() ?>)">Next &raquo;</a>');
 		<?php endif ?>
-		<?php if ($cntl > sb_get_option('sermons_per_page')): ?>
-			jQuery('#right').html('<a href="javascript:fetchL(<?php echo sb_get_option('sermons_per_page') ?>)">Next &raquo;</a>');
+		<?php if ($cntl > sb_sermons_per_page()): ?>
+			jQuery('#right').html('<a href="javascript:fetchL(<?php echo sb_sermons_per_page() ?>)">Next &raquo;</a>');
 		<?php endif ?>
 	</script>
 	<?php
@@ -1237,10 +1238,6 @@ function sb_files() {
 		</div>
 		<?php
 	}
-}
-
-function m7_sb_preg_callback($matches){
-	return chr(rand(97,122));
 }
 
 /**
@@ -1286,7 +1283,7 @@ function sb_manage_sermons() {
 		LEFT JOIN {$wpdb->prefix}sb_preachers as p ON m.preacher_id = p.id
 		LEFT JOIN {$wpdb->prefix}sb_services as s ON m.service_id = s.id
 		LEFT JOIN {$wpdb->prefix}sb_series as ss ON m.series_id = ss.id
-		ORDER BY m.datetime desc, s.time desc LIMIT 0, ".sb_get_option('sermons_per_page'));
+		ORDER BY m.datetime desc, s.time desc LIMIT 0, ".sb_sermons_per_page());
 	$preachers = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}sb_preachers ORDER BY name;");
 	$series = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}sb_series ORDER BY name;");
 ?>
@@ -1295,14 +1292,14 @@ function sb_manage_sermons() {
 			jQuery.post('<?php echo admin_url('admin.php?page=sermon-browser/sermon.php'); ?>', {fetch: st + 1, sermon: 1, title: jQuery('#search').val(), preacher: jQuery('#preacher').val(), series: jQuery('#series').val() }, function(r) {
 				if (r) {
 					jQuery('#the-list').html(r);
-					if (st >= <?php echo sb_get_option('sermons_per_page') ?>) {
-						x = st - <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st >= <?php echo sb_sermons_per_page() ?>) {
+						x = st - <?php echo sb_sermons_per_page() ?>;
 						jQuery('#left').html('<a href="javascript:fetch(' + x + ')">&laquo; Previous</a>');
 					} else {
 						jQuery('#left').html('');
 					}
-					if (st + <?php echo sb_get_option('sermons_per_page') ?> <= <?php echo $cnt ?>) {
-						y = st + <?php echo sb_get_option('sermons_per_page') ?>;
+					if (st + <?php echo sb_sermons_per_page() ?> <= <?php echo $cnt ?>) {
+						y = st + <?php echo sb_sermons_per_page() ?>;
 						jQuery('#right').html('<a href="javascript:fetch(' + y + ')">Next &raquo;</a>');
 					} else {
 						jQuery('#right').html('');
@@ -1361,10 +1358,10 @@ function sb_manage_sermons() {
 					<tr class="<?php $i=0; echo ++$i % 2 == 0 ? 'alternate' : '' ?>">
 						<th style="text-align:center" scope="row"><?php echo $sermon->id ?></th>
 						<td><?php echo stripslashes($sermon->title) ?></td>
-						<td><?php echo stripslashes($sermon->pname) ?></td>
-						<td><?php echo ($sermon->datetime == '1970-01-01 00:00:00') ? __('Unknown', 'sermon-browser') : strftime('%d %b %y', strtotime($sermon->datetime)); ?></td>
-						<td><?php echo stripslashes($sermon->sname) ?></td>
-						<td><?php echo stripslashes($sermon->ssname) ?></td>
+						<td><?php echo stripslashes((string) $sermon->pname) ?></td>
+						<td><?php echo ($sermon->datetime == '1970-01-01 00:00:00') ? __('Unknown', 'sermon-browser') : date_i18n('d M y', strtotime($sermon->datetime)); ?></td>
+						<td><?php echo stripslashes((string) $sermon->sname) ?></td>
+						<td><?php echo stripslashes((string) $sermon->ssname) ?></td>
 						<td><?php echo sb_sermon_stats($sermon->id) ?></td>
 						<td style="text-align:center">
 							<?php //Security check
@@ -1384,8 +1381,8 @@ function sb_manage_sermons() {
 		</div>
 	</div>
 	<script>
-		<?php if ($cnt > sb_get_option('sermons_per_page')): ?>
-			jQuery('#right').html('<a href="javascript:fetch(<?php echo sb_get_option('sermons_per_page') ?>)">Next &raquo;</a>');
+		<?php if ($cnt > sb_sermons_per_page()): ?>
+			jQuery('#right').html('<a href="javascript:fetch(<?php echo sb_sermons_per_page() ?>)">Next &raquo;</a>');
 		<?php endif ?>
 	</script>
 <?php
@@ -1415,7 +1412,8 @@ function sb_new_sermon() {
 		$series_id = (int) $_POST['series'];
 		$time = isset($_POST['time']) ? sanitize_text_field($_POST['time']) : '';
 		$startz = $endz = array();
-		for ($foo = 0; $foo < count($_POST['start']['book']); $foo++) {
+		$passage_count = isset($_POST['start']['book']) && is_array($_POST['start']['book']) ? count($_POST['start']['book']) : 0;
+		for ($foo = 0; $foo < $passage_count; $foo++) {
 			if (!empty($_POST['start']['chapter'][$foo]) && !empty($_POST['end']['chapter'][$foo]) && !empty($_POST['start']['verse'][$foo]) && !empty($_POST['end']['verse'][$foo])) {
 				$startz[] = array(
 					'book' => sanitize_text_field($_POST['start']['book'][$foo]),
@@ -1473,10 +1471,10 @@ function sb_new_sermon() {
 			$wpdb->query($wpdb->prepare("INSERT INTO {$wpdb->prefix}sb_books_sermons VALUES(null, %s, %s, %s, $i, 'end', $id);", $ed['book'], $ed['chapter'], $ed['verse']));
 		}}
 		// now previously uploaded files
-		foreach ($_POST['file'] as $uid => $file) {
-			if ($file != 0)
+		foreach ((array) (isset($_POST['file']) ? $_POST['file'] : array()) as $uid => $file) {
+			if ((int) $file !== 0)
 				$wpdb->query($wpdb->prepare("UPDATE {$wpdb->prefix}sb_stuff SET sermon_id = $id WHERE id = %s;", sanitize_file_name($file)));
-			elseif ($_FILES['upload']['error'][$uid] == UPLOAD_ERR_OK) {
+			elseif (isset($_FILES['upload']['error'][$uid]) && $_FILES['upload']['error'][$uid] == UPLOAD_ERR_OK) {
 				$filename = basename($_FILES['upload']['name'][$uid]);
 				if (IS_MU) {
 					$file_allowed = false;
@@ -1499,7 +1497,7 @@ function sb_new_sermon() {
 						$error = true;
 					}
 				} else {
-					@unlink($_FILES['upload']['tmp_name']);
+					@unlink($_FILES['upload']['tmp_name'][$uid]);
 					echo '<div id="message" class="updated fade"><p><b>'.__('You are not permitted to upload files of that type.', 'sermon-browser').'</b></div>';
 					$error = true;
 				}
@@ -1540,7 +1538,7 @@ function sb_new_sermon() {
 		}
 	}
 
-	$id3_tags = array();
+	$id3_tags = $id3_raw_tags = array();
 	if (isset($_GET['getid3'])) {
 		$file_data = $wpdb->get_row($wpdb->prepare("SELECT name, type FROM {$wpdb->prefix}sb_stuff WHERE id = %s", $_GET['getid3']));
 		if ($file_data !== null) {
@@ -1551,8 +1549,7 @@ function sb_new_sermon() {
 			if ($file_data->type == 'url') {
 				$filename = substr($file_data->name, strrpos ($file_data->name, '/')+1);
 				$sermonUploadDir = SB_ABSPATH.sb_get_option('upload_dir');
-				$tempfilename = $sermonUploadDir.preg_replace_callback('/([ ])/', 'm7_sb_preg_callback', '		' ).'.mp3';
-				//$tempfilename = $sermonUploadDir.preg_replace('/([ ])/e', 'chr(rand(97,122))', '		').'.mp3';
+				$tempfilename = $sermonUploadDir.wp_generate_password(16, false).'.mp3';
 				if ($tempfile = @fopen($tempfilename, 'wb'))
 					{if ($remote_file = @fopen($file_data->name, 'r')) {
 						$remote_contents = '';
@@ -1609,7 +1606,7 @@ function sb_new_sermon() {
 				$filename = substr($filename, 0, strrpos($filename, '.'));
 				$filename = str_replace ('--', '-', str_replace ('/', '-', $filename));
 				$filename = trim(preg_replace('/[^0-9-]/', '', $filename), '-');
-				$date = explode('-', $filename);
+				$date = array_map('intval', explode('-', $filename));
 				$id3_tags['date'] = '';
 				if (count($date) >= 3) {
 					if ($date_format == 'uk')
@@ -1638,6 +1635,7 @@ function sb_new_sermon() {
 		}
 	}
 
+	$serviceId = $deftime = array();
 	foreach ($services as $service) {
 		$serviceId[] = $service->id;
 		$deftime[] = $service->time;
@@ -1652,8 +1650,10 @@ function sb_new_sermon() {
 		$mid = (int) $_GET['mid'];
 		$curSermon = $wpdb->get_row("SELECT * FROM {$wpdb->prefix}sb_sermons WHERE id = $mid");
 		$files = $wpdb->get_results("SELECT * FROM {$wpdb->prefix}sb_stuff WHERE sermon_id IN (0, $mid) AND type = 'file' ORDER BY name asc");
-		$startArr = unserialize($curSermon->start);
-		$endArr = unserialize($curSermon->end);
+		if (!$curSermon)
+			wp_die(__('No sermons found.', 'sermon-browser'));
+		$startArr = sb_unserialize_passages($curSermon->start);
+		$endArr = sb_unserialize_passages($curSermon->end);
 		$rawtags = $wpdb->get_results("SELECT t.name FROM {$wpdb->prefix}sb_sermons_tags as st LEFT JOIN {$wpdb->prefix}sb_tags as t ON st.tag_id = t.id WHERE st.sermon_id = $mid ORDER BY t.name asc");
 		$tags = array();
 		foreach ($rawtags as $tag) {
@@ -1998,9 +1998,9 @@ function sb_new_sermon() {
 				$r = false;
 				if (isset($filename) && $filename != '')
 					{if ($file_data->type == 'url')
-						{$assocURLs[]->name = $file_data->name;}
+						{$assocURLs[] = (object) array('name' => $file_data->name);}
 					else
-						{$assocFiles[]->id = esc_js($_GET['getid3']);}}
+						{$assocFiles[] = (object) array('id' => (int) $_GET['getid3']);}}
 			?>
 
 			<?php for ($lolz = 0; $lolz < count($assocFiles); $lolz++): ?>
@@ -2383,11 +2383,12 @@ function sb_widget_sermon_control( $widget_args = 1 ) {
 		foreach ( $this_sidebar as $_widget_id ) {
 			if ( 'sb_widget_sermon' == $wp_registered_widgets[$_widget_id]['callback'] && isset($wp_registered_widgets[$_widget_id]['params'][0]['number']) ) {
 				$widget_number = $wp_registered_widgets[$_widget_id]['params'][0]['number'];
-				if ( !in_array( "sermon-$widget_number", $_POST['widget-id'] ) )
+				if ( !in_array( "sermon-$widget_number", (array) $_POST['widget-id'] ) )
 					{unset($options[$widget_number]);}
 			}
 		}
-		foreach ( (array) $_POST['widget-sermon'] as $widget_number => $widget_sermon_instance ) {
+		foreach ( (array) (isset($_POST['widget-sermon']) ? $_POST['widget-sermon'] : array()) as $widget_number => $widget_sermon_instance ) {
+			$widget_sermon_instance = array_merge(array('limit' => null, 'preacherz' => 0, 'preacher' => 0, 'service' => 0, 'series' => 0, 'book' => 0, 'title' => '', 'date' => 0), (array) $widget_sermon_instance);
 			if ( !isset($widget_sermon_instance['limit']) && isset($options[$widget_number]) )
 				{continue;}
 			$limit = (int) $widget_sermon_instance['limit'];
@@ -2496,9 +2497,9 @@ function sb_widget_popular_control() {
 
 	$title = esc_attr($options['title']);
 	$limit = esc_attr($options['limit']);
-	$display_sermons = (boolean) esc_attr($options['display_sermons']);
-	$display_series = (boolean) esc_attr($options['display_series']);
-	$display_preachers = (boolean) esc_attr($options['display_preachers']);
+	$display_sermons = !empty($options['display_sermons']);
+	$display_series = !empty($options['display_series']);
+	$display_preachers = !empty($options['display_preachers']);
 
 ?>
 		<p><?php _e('Title:'); ?> <input class="widefat" id="widget-popular-title" name="widget-popular-title" type="text" value="<?php echo $title; ?>" /></p>
@@ -2608,10 +2609,17 @@ function sb_print_upload_form () {
 </table>
 <?php }
 
-function sb_add_contextual_help($help) {
-	if (!isset($_GET['page']))
-		{return $help;}
-	else {
+/**
+* Adds the help tab to SermonBrowser admin pages
+*/
+function sb_add_help_tab($screen) {
+	if (!isset($_GET['page']) || !is_string($_GET['page']) || strpos($_GET['page'], 'sermon-browser/') !== 0)
+		return;
+	$screen->add_help_tab(array('id' => 'sermon-browser', 'title' => __('SermonBrowser Help', 'sermon-browser'), 'content' => sb_contextual_help()));
+}
+
+function sb_contextual_help() {
+	{
 		$out = '<h5>'.__('SermonBrowser Help', 'sermon-browser')."</h5>\n";
 		$out .= '<div class="metabox-prefs"><p>';
 		switch ($_GET['page']) {

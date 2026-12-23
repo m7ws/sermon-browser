@@ -73,7 +73,8 @@ function sb_database_upgrade ($old_version) {
 			}
 			update_option('sb_sermon_db_version', '1.1');
 		case '1.1':
-			add_option('sb_sermon_style', base64_encode($defaultStyle));
+			require_once(SB_INCLUDES_DIR.'/sb-install.php');
+			add_option('sb_sermon_style', base64_encode(sb_default_css()));
 			if(!is_dir(SB_ABSPATH.$sermonUploadDir.'images') && sb_mkdir(SB_ABSPATH.$sermonUploadDir.'images')){
 				@chmod(SB_ABSPATH.$sermonUploadDir.'images', 0777);
 			}

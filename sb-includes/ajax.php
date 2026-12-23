@@ -20,7 +20,7 @@ if (isset($_POST['pname'])) { // preacher
 	}
 } elseif (isset($_POST['sname'])) { // service
 	$sname = sanitize_text_field($_POST['sname']);
-	list($sname, $stime) = explode('@', $sname);
+	list($sname, $stime) = array_pad(explode('@', $sname, 2), 2, '');
 	$sname = trim($sname);
 	$stime = trim($stime);
 	if (isset($_POST['sid'])) {
@@ -77,7 +77,7 @@ if (isset($_POST['pname'])) { // preacher
 				$file_allowed = FALSE;
 				$allowed_extensions = explode(" ", get_site_option("upload_filetypes"));
 				foreach ($allowed_extensions as $ext) {
-					if (substr(strtolower($filename), -(strlen($ext)+1)) == ".".strtolower($ext))
+					if (substr(strtolower($fname), -(strlen($ext)+1)) == ".".strtolower($ext))
 						$file_allowed = TRUE;
 				}
 			} else {
@@ -105,10 +105,10 @@ if (isset($_POST['pname'])) { // preacher
 		$cond = $wpdb->prepare("and m.title LIKE '%%%s%%' ", sanitize_text_field($_POST['title']));
 	} else
 		$cond = '';
-	if ($_POST['preacher'] != 0) {
+	if (!empty($_POST['preacher'])) {
 		$cond .= 'and m.preacher_id = ' . (int) $_POST['preacher'] . ' ';
 	}
-	if ($_POST['series'] != 0) {
+	if (!empty($_POST['series'])) {
 		$cond .= 'and m.series_id = ' . (int) $_POST['series'] . ' ';
 	}
 	$m = $wpdb->get_results("SELECT SQL_CALC_FOUND_ROWS m.id, m.title, m.datetime, p.name as pname, s.name as sname, ss.name as ssname
@@ -117,18 +117,19 @@ if (isset($_POST['pname'])) { // preacher
 	LEFT JOIN {$wpdb->prefix}sb_services as s ON m.service_id = s.id
 	LEFT JOIN {$wpdb->prefix}sb_series as ss ON m.series_id = ss.id
 	WHERE 1=1 {$cond}
-	ORDER BY m.datetime desc, s.time desc LIMIT {$st}, ".sb_get_option('sermons_per_page'));
+	ORDER BY m.datetime desc, s.time desc LIMIT {$st}, ".sb_sermons_per_page());
 
 	$cnt = $wpdb->get_var("SELECT FOUND_ROWS()");
+	$i = 0;
 	?>
 	<?php foreach ($m as $sermon): ?>
 		<tr class="<?php echo ++$i % 2 == 0 ? 'alternate' : '' ?>">
 			<th style="text-align:center" scope="row"><?php echo $sermon->id ?></th>
 			<td><?php echo stripslashes($sermon->title) ?></td>
-			<td><?php echo stripslashes($sermon->pname) ?></td>
-			<td><?php echo ($sermon->datetime == '1970-01-01 00:00:00') ? __('Unknown', 'sermon-browser') : strftime('%d %b %y', strtotime($sermon->datetime)); ?></td>
-			<td><?php echo stripslashes($sermon->sname) ?></td>
-			<td><?php echo stripslashes($sermon->ssname) ?></td>
+			<td><?php echo stripslashes((string) $sermon->pname) ?></td>
+			<td><?php echo ($sermon->datetime == '1970-01-01 00:00:00') ? __('Unknown', 'sermon-browser') : date_i18n('d M y', strtotime($sermon->datetime)); ?></td>
+			<td><?php echo stripslashes((string) $sermon->sname) ?></td>
+			<td><?php echo stripslashes((string) $sermon->ssname) ?></td>
 			<td><?php echo sb_sermon_stats($sermon->id) ?></td>
 			<td style="text-align:center">
 				<?php //Security check
@@ -140,9 +141,9 @@ if (isset($_POST['pname'])) { // preacher
 		</tr>
 	<?php endforeach ?>
 	<script type="text/javascript">
-	<?php if($cnt<sb_get_option('sermons_per_page') || $cnt <= $st+sb_get_option('sermons_per_page')): ?>
+	<?php if($cnt<sb_sermons_per_page() || $cnt <= $st+sb_sermons_per_page()): ?>
 		jQuery('#right').css('display','none');
-	<?php elseif($cnt > $st+sb_get_option('sermons_per_page')): ?>
+	<?php elseif($cnt > $st+sb_sermons_per_page()): ?>
 		jQuery('#right').css('display','');
 	<?php endif ?>
 	</script>
@@ -150,22 +151,22 @@ if (isset($_POST['pname'])) { // preacher
 } elseif (isset($_POST['fetchU']) || isset($_POST['fetchL']) || isset($_POST['search'])) { // ajax pagination (uploads)
 	if (isset($_POST['fetchU'])) {
 		$st = (int) $_POST['fetchU'] - 1;
-		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id = 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_get_option('sermons_per_page'));
+		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id = 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_sermons_per_page());
 	} elseif (isset($_POST['fetchL'])) {
 		$st = (int) $_POST['fetchL'] - 1;
-		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id <> 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_get_option('sermons_per_page'));
+		$abc = $wpdb->get_results("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.sermon_id <> 0 AND f.type = 'file' ORDER BY f.name LIMIT {$st}, ".sb_sermons_per_page());
 	} else {
 		$s = sanitize_text_field($_POST['search']);
 		$abc = $wpdb->get_results($wpdb->prepare("SELECT f.*, s.title FROM {$wpdb->prefix}sb_stuff AS f LEFT JOIN {$wpdb->prefix}sb_sermons AS s ON f.sermon_id = s.id WHERE f.name LIKE '%%%s%%' AND f.type = 'file' ORDER BY f.name;", $s));
 	}
 ?>
-<?php if (count($abc) >= 1): ?>
+<?php $i = 0; if (count($abc) >= 1): ?>
 	<?php foreach ($abc as $file): ?>
-		<tr class="file <?php echo (++$i % 2 == 0) ? 'alternate' : '' ?>" id="<?php echo (int)$_POST['fetchU'] ? '' : 's' ?>file<?php echo $file->id ?>">
+		<tr class="file <?php echo (++$i % 2 == 0) ? 'alternate' : '' ?>" id="<?php echo !empty($_POST['fetchU']) ? '' : 's' ?>file<?php echo $file->id ?>">
 			<th style="text-align:center" scope="row"><?php echo $file->id ?></th>
-			<td id="<?php echo (int)$_POST['fetchU'] ? '' : 's' ?><?php echo $file->id ?>"><?php echo substr($file->name, 0, strrpos($file->name, '.')) ?></td>
+			<td id="<?php echo !empty($_POST['fetchU']) ? '' : 's' ?><?php echo $file->id ?>"><?php echo substr($file->name, 0, strrpos($file->name, '.')) ?></td>
 			<td style="text-align:center"><?php echo isset($filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name']) ? $filetypes[substr($file->name, strrpos($file->name, '.') + 1)]['name'] : strtoupper(substr($file->name, strrpos($file->name, '.') + 1)) ?></td>
-			<?php if (!isset($_POST['fetchU'])) { ?><td><?php echo stripslashes($file->title) ?></td><?php } ?>
+			<?php if (!isset($_POST['fetchU'])) { ?><td><?php echo stripslashes((string) $file->title) ?></td><?php } ?>
 			<td style="text-align:center">
 				<script type="text/javascript" language="javascript">
 				function deletelinked_<?php echo $file->id;?>(filename, filesermon) {
@@ -179,7 +180,7 @@ if (isset($_POST['pname'])) { // preacher
 				}
 				</script>
 				<?php if (isset($_POST['fetchU'])) { ?><a id="" href="<?php echo admin_url("admin.php?page=sermon-browser/new_sermon.php&amp;getid3={$file->id}"); ?>"><?php _e('Create sermon', 'sermon-browser') ?></a> | <?php } ?>
-				<a id="link<?php echo $file->id ?>" href="javascript:rename(<?php echo $file->id ?>, '<?php echo $file->name ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo str_replace("'", '', $file->name) ?>', '<?php echo str_replace("'", '', $file->title) ?>');" href="javascript:kill(<?php echo $file->id ?>, '<?php echo $file->name ?>');"><?php _e('Delete', 'sermon-browser') ?></a>
+				<a id="link<?php echo $file->id ?>" href="javascript:rename(<?php echo $file->id ?>, '<?php echo $file->name ?>')"><?php _e('Rename', 'sermon-browser') ?></a> | <a onclick="return deletelinked_<?php echo $file->id;?>('<?php echo str_replace("'", '', $file->name) ?>', '<?php echo str_replace("'", '', (string) $file->title) ?>');" href="javascript:kill(<?php echo $file->id ?>, '<?php echo $file->name ?>');"><?php _e('Delete', 'sermon-browser') ?></a>
 			</td>
 		</tr>
 	<?php endforeach ?>

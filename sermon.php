@@ -5,7 +5,10 @@ Plugin URI: http://www.sermonbrowser.com/
 Description: Upload sermons to your website, where they can be searched, listened to, and downloaded. Easy to use with comprehensive help and tutorials.
 Author: Mark Barnes
 Text Domain: sermon-browser
-Version: 0.45.22
+Version: 0.46.0
+Requires at least: 5.8
+Requires PHP: 7.4
+Update URI: https://github.com/m7ws/sermon-browser
 Author URI: https://www.markbarnes.net/
 
 Copyright (c) 2008-2018 Mark Barnes
@@ -53,12 +56,14 @@ The frontend output is inserted by sb_shortcode
 * Sets version constants and basic Wordpress hooks.
 * @package common_functions
 */
-define('SB_CURRENT_VERSION', '0.45.21');
+define('SB_CURRENT_VERSION', '0.46.0');
 define('SB_DATABASE_VERSION', '1.7');
 sb_define_constants();
-add_action ('plugins_loaded', 'sb_hijack');
+add_action ('init', 'sb_hijack', 1);
+add_action ('init', 'sb_load_textdomain', 0);
 add_action ('init', 'sb_sermon_init');
 add_action ('widgets_init', 'sb_widget_sermon_init');
+require_once (SB_INCLUDES_DIR.'/updater.php');
 
 /**
 * Display podcast, or download linked files
@@ -136,18 +141,19 @@ function sb_hijack() {
 }
 
 /**
+* Loads translations. Runs before widgets are registered, as they use translated strings.
+*/
+function sb_load_textdomain () {
+	load_plugin_textdomain('sermon-browser', false, IS_MU ? 'sb-includes' : 'sermon-browser/sb-includes');
+}
+
+/**
 * Main initialisation function
 *
 * Sets up most Wordpress hooks and filters, depending on whether request is for front or back end.
 */
 function sb_sermon_init () {
 	global $wpdb, $defaultMultiForm, $defaultSingleForm, $defaultStyle;
-	if (IS_MU) {
-			load_plugin_textdomain('sermon-browser', '', 'sb-includes');
-	} else {
-			load_plugin_textdomain('sermon-browser', '', 'sermon-browser/sb-includes');
-	}
-
     if(defined('WPLANG')){
 		if (WPLANG != '')
 			setlocale(LC_ALL, WPLANG.'.UTF-8');
@@ -202,11 +208,13 @@ function sb_sermon_init () {
 			require (SB_INCLUDES_DIR.'/sb-install.php');
 			sb_install();
 		}
-		$sb_version = sb_get_option('code_version');
-		if ($sb_version != SB_CURRENT_VERSION) {
-			require_once (SB_INCLUDES_DIR.'/upgrade.php');
-			sb_version_upgrade ($sb_version, SB_CURRENT_VERSION);
-		}
+	}
+	// Recompile the saved templates after an update. Done for any visitor (not just admins), because
+	// templates compiled by older versions can contain code that is fatal in PHP 8.
+	$sb_version = sb_get_option('code_version');
+	if ($sb_version && $sb_version != SB_CURRENT_VERSION) {
+		require_once (SB_INCLUDES_DIR.'/upgrade.php');
+		sb_version_upgrade ($sb_version, SB_CURRENT_VERSION);
 	}
 
 	// Load shared (admin/frontend) features
@@ -226,7 +234,7 @@ function sb_sermon_init () {
 		add_action ('admin_menu', 'sb_add_pages');
 		add_action ('rightnow_end', 'sb_rightnow');
 		add_action('admin_init', 'sb_add_admin_headers');
-		add_filter('contextual_help', 'sb_add_contextual_help');
+		add_action('current_screen', 'sb_add_help_tab');
 		if (defined('SAVEQUERIES') && SAVEQUERIES)
 			add_action('admin_footer', 'sb_footer_stats');
 	}
@@ -260,7 +268,9 @@ function sb_add_pages() {
 * @return integer
 */
 function sb_return_kbytes($val) {
-	$val = trim($val);
+	$val = trim((string) $val);
+	if ($val === '')
+		return 0;
 	$last = strtolower($val[strlen($val)-1]);
 	$val = intval($val);
 	switch($last) {
@@ -443,12 +453,12 @@ function sb_shortcode($atts, $content=null) {
 		'limit' => '0',
 		'dir' => isset($_REQUEST['dir']) ? sanitize_text_field($_REQUEST['dir']) : '',	),
 	$atts);
-	if ($atts['id'] != '') {
+	if (!empty($atts['id'])) {
 		if (strtolower($atts['id']) == 'latest') {
 			$atts['id'] = '';
 			//$wpdb->query('SET SQL_BIG_SELECTS=1');
 			$query = $wpdb->get_results(sb_create_multi_sermon_query($atts, array(), 1, 1));
-			$atts['id'] = $query[0]->id;
+			$atts['id'] = isset($query[0]) ? $query[0]->id : 0;
 		}
 		$sermon = sb_get_single_sermon((int) $atts['id']);
 		if ($sermon)
@@ -665,6 +675,27 @@ function sb_get_bible_books () {
 }
 
 /**
+* Number of sermons to show on each page (never less than 1)
+*
+* @return integer
+*/
+function sb_sermons_per_page() {
+	$per_page = (int) sb_get_option('sermons_per_page');
+	return $per_page > 0 ? $per_page : 10;
+}
+
+/**
+* Unserializes a stored list of Bible references, always returning an array
+*
+* @param string $data
+* @return array
+*/
+function sb_unserialize_passages($data) {
+	$passages = is_string($data) ? @unserialize($data, array('allowed_classes' => false)) : $data;
+	return is_array($passages) ? $passages : array();
+}
+
+/**
 * Get multiple sermons from the database
 *
 * Uses sb_create_multi_sermon_query to general the SQL statement
@@ -677,8 +708,9 @@ function sb_get_bible_books () {
 */
 function sb_get_sermons($filter, $order, $page = 1, $limit = 0, $hide_empty = false) {
 	global $wpdb, $record_count;
-	if ($limit == 0)
-		$limit = sb_get_option('sermons_per_page');
+	$limit = (int) $limit;
+	if ($limit === 0)
+		$limit = sb_sermons_per_page();
 	//$wpdb->query('SET SQL_BIG_SELECTS=1');
 	$query = $wpdb->get_results(sb_create_multi_sermon_query($filter, $order, $page, $limit, $hide_empty));
 	$record_count = $wpdb->get_var("SELECT FOUND_ROWS()");
@@ -707,26 +739,26 @@ function sb_create_multi_sermon_query ($filter, $order, $page = 1, $limit = 0, $
 		'tag' => '',
 		'id' => '',
 	);
-	m7write_log($default_filter);
 	$default_order = array(
 		'by' => 'm.datetime',
 		'dir' => 'desc',
 	);
 	$bs = '';
 	$filter = array_merge($default_filter, (array)$filter);
-	m7write_log($filter);
 	$order = array_merge($default_order, (array)$order);
 	if ( strtolower($order['dir']) != 'desc' and strtolower($order['dir']) != 'asc' )
 		$order['dir'] = $default_order['dir'];
 	$valid_sortby_values = array( 'm.id', 'm.title', 'm.datetime', 'm.start', 'm.end', 'p.id', 'p.name', 's.id', 's.name', 'ss.id', 'ss.name');
 	if ( !in_array($order['by'], $valid_sortby_values) )
 		$order['by'] = $default_order['by'];
-	$page = (int) $page;
+	$page = max(1, (int) $page);
+	$limit = (int) $limit;
 	$cond = '1=1 ';
 	if ($filter['title'] != '') {
 		$cond .= "AND (m.title LIKE '%" . esc_sql($filter['title']) . "%' OR m.description LIKE '%" . esc_sql($filter['title']). "%' OR t.name LIKE '%" . esc_sql($filter['title']) . "%') ";
 	}
-	if ($filter['preacher'] != 0) {
+	// Unset filters arrive as '', which PHP 8 no longer treats as equal to 0
+	if ((int) $filter['preacher'] !== 0) {
 		$cond .= 'AND m.preacher_id = ' . (int) $filter['preacher'] . ' ';
 	}
 	if ($filter['date'] != '') {
@@ -735,10 +767,10 @@ function sb_create_multi_sermon_query ($filter, $order, $page = 1, $limit = 0, $
 	if ($filter['enddate'] != '') {
 		$cond .= 'AND m.datetime <= "' . esc_sql($filter['enddate']) . '" ';
 	}
-	if ($filter['series'] != 0) {
+	if ((int) $filter['series'] !== 0) {
 		$cond .= 'AND m.series_id = ' . (int) $filter['series'] . ' ';
 	}
-	if ($filter['service'] != 0) {
+	if ((int) $filter['service'] !== 0) {
 		$cond .= 'AND m.service_id = ' . (int) $filter['service'] . ' ';
 	}
 	if ($filter['book'] != '') {
@@ -749,7 +781,7 @@ function sb_create_multi_sermon_query ($filter, $order, $page = 1, $limit = 0, $
 	if ($filter['tag'] != '') {
 		$cond .= "AND t.name LIKE '%" . esc_sql($filter['tag']) . "%' ";
 	}
-	if ($filter['id'] != '') {
+	if (!empty($filter['id'])) {
 		$cond .= "AND m.id LIKE '" . esc_sql($filter['id']) . "' ";
 	}
 	if ($hide_empty) {
@@ -839,10 +871,11 @@ function sb_output_file($filename) {
 	if (ob_get_level() == 0)
 		ob_start();
 	while (!feof($handle)) {
-		set_time_limit(ini_get('max_execution_time'));
+		set_time_limit((int) ini_get('max_execution_time'));
 		$buffer = fread($handle, 1048576);
 		echo $buffer;
-		ob_flush();
+		if (ob_get_level() > 0)
+			ob_flush();
 		flush();
 	}
 	return fclose($handle);

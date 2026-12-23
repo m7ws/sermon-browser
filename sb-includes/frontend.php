@@ -26,9 +26,10 @@ function sb_display_sermons($options = array()) {
 		),
 		array(), 1, $limit
 	);
-	if ($url_only == 1)
-		sb_print_sermon_link($sermons[0], true);
-	else {
+	if ($url_only == 1) {
+		if (isset($sermons[0]))
+			sb_print_sermon_link($sermons[0], true);
+	} else {
 		echo "<ul class=\"sermon-widget\">\r";
 		foreach ((array) $sermons as $sermon) {
 			echo "\t<li>";
@@ -36,9 +37,10 @@ function sb_display_sermons($options = array()) {
 			sb_print_sermon_link($sermon, true);
 			echo "\">".stripslashes($sermon->title)."</a></span>";
 			if ($display_passage) {
-				$foo = unserialize($sermon->start);
-				$bar = unserialize($sermon->end);
-				echo "<span class=\"sermon-passage\"> (".sb_get_books($foo[0], $bar[0]).")</span>";
+				$foo = sb_unserialize_passages($sermon->start);
+				$bar = sb_unserialize_passages($sermon->end);
+				if (isset($foo[0]) && isset($bar[0]))
+					echo "<span class=\"sermon-passage\"> (".sb_get_books($foo[0], $bar[0]).")</span>";
 			}
 			if ($display_preacher) {
 				echo "<span class=\"sermon-preacher\">".__('by', 'sermon-browser')." <a href=\"";
@@ -80,8 +82,8 @@ function sb_widget_sermon($args, $widget_args=1) {
 		echo "<li><span class=\"sermon-title\">";
 		echo '<a href="'.sb_build_url(array('sermon_id' => $sermon->id), true).'">'.stripslashes($sermon->title).'</a></span>';
 		if ($book) {
-			$foo = unserialize($sermon->start);
-			$bar = unserialize($sermon->end);
+			$foo = sb_unserialize_passages($sermon->start);
+			$bar = sb_unserialize_passages($sermon->end);
 			if (isset ($foo[0]) && isset($bar[0]))
 				echo " <span class=\"sermon-passage\">(".sb_get_books($foo[0], $bar[0]).")</span>";
 		}
@@ -162,7 +164,7 @@ function sb_widget_popular ($args) {
 	if ($options['display_sermons']) {
 		$sermons = $wpdb->get_results("SELECT sermons.id, sermons.title, sum(stuff.count) AS total
 									   FROM {$wpdb->prefix}sb_stuff AS stuff
-									   LEFT JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
+									   JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
 									   GROUP BY sermons.id ORDER BY total DESC LIMIT 0, {$options['limit']}");
 		if ($sermons) {
 			$output['sermons'] = '<div class="popular-sermons'.$suffix.'"><ul>';
@@ -186,17 +188,18 @@ function sb_widget_popular ($args) {
 	if ($options['display_series']) {
 		$series1 = $wpdb->get_results("SELECT series.id, series.name, avg(stuff.count) AS average
 									   FROM {$wpdb->prefix}sb_stuff AS stuff
-									   LEFT JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
-									   LEFT JOIN {$wpdb->prefix}sb_series AS series ON sermons.series_id = series.id
+									   JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
+									   JOIN {$wpdb->prefix}sb_series AS series ON sermons.series_id = series.id
 									   GROUP BY series.id ORDER BY average DESC");
 		$series2 = $wpdb->get_results("SELECT series.id, sum(stuff.count) AS total
 									   FROM {$wpdb->prefix}sb_stuff AS stuff
-									   LEFT JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
-									   LEFT JOIN {$wpdb->prefix}sb_series AS series ON sermons.series_id = series.id
+									   JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
+									   JOIN {$wpdb->prefix}sb_series AS series ON sermons.series_id = series.id
 									   GROUP BY series.id ORDER BY total DESC");
 		if ($series1) {
 			$i=1;
 			foreach ($series1 as $series) {
+				$series_final[$series->id] = new stdClass();
 				$series_final[$series->id]->name = $series->name;
 				$series_final[$series->id]->rank = $i;
 				$series_final[$series->id]->id = $series->id;
@@ -221,7 +224,7 @@ function sb_widget_popular ($args) {
 							jQuery("#popular_preachers_trigger'.$suffix.'").removeAttr("style");
 							jQuery.setSbCookie ("series");
 							jQuery("#sb_popular_wrapper'.$suffix.'").fadeOut("slow", function() {
-								jQuery("#sb_popular_wrapper'.$suffix.'").html("'.addslashes($output['series']).'").fadeIn("slow");
+								jQuery("#sb_popular_wrapper'.$suffix.'").html("'.addslashes(isset($output['series']) ? $output['series'] : '').'").fadeIn("slow");
 							});
 							return false;
 						});';
@@ -230,19 +233,20 @@ function sb_widget_popular ($args) {
 	if ($options['display_preachers']) {
 		$preachers1 = $wpdb->get_results("SELECT preachers.id, preachers.name, avg(stuff.count) AS average
 										  FROM {$wpdb->prefix}sb_stuff AS stuff
-										  LEFT JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
-										  LEFT JOIN {$wpdb->prefix}sb_preachers AS preachers ON sermons.preacher_id = preachers.id
+										  JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
+										  JOIN {$wpdb->prefix}sb_preachers AS preachers ON sermons.preacher_id = preachers.id
 										  GROUP BY preachers.id
 										  ORDER BY average DESC");
 		$preachers2 = $wpdb->get_results("SELECT preachers.id, sum(stuff.count) AS total
 										  FROM {$wpdb->prefix}sb_stuff AS stuff
-										  LEFT JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
-										  LEFT JOIN {$wpdb->prefix}sb_preachers AS preachers ON sermons.preacher_id = preachers.id
+										  JOIN {$wpdb->prefix}sb_sermons AS sermons ON stuff.sermon_id = sermons.id
+										  JOIN {$wpdb->prefix}sb_preachers AS preachers ON sermons.preacher_id = preachers.id
 										  GROUP BY preachers.id
 										  ORDER BY total DESC");
 		if ($preachers1) {
 			$i=1;
 			foreach ($preachers1 as $preacher) {
+				$preachers_final[$preacher->id] = new stdClass();
 				$preachers_final[$preacher->id]->name = $preacher->name;
 				$preachers_final[$preacher->id]->rank = $i;
 				$preachers_final[$preacher->id]->id = $preacher->id;
@@ -273,11 +277,13 @@ function sb_widget_popular ($args) {
 		}
 	}
 
+	$first_output = reset($output);
+	$output = array_merge(array('sermons' => '', 'series' => '', 'preachers' => ''), $output);
 	$jscript .= 'if (jQuery.getSbCookie() == "preachers") { jQuery("#popular_preachers_trigger'.$suffix.'").attr("style", "font-weight:bold"); jQuery("#sb_popular_wrapper'.$suffix.'").html("'.addslashes($output['preachers']).'")};';
 	$jscript .= 'if (jQuery.getSbCookie() == "series") { jQuery("#popular_series_trigger'.$suffix.'").attr("style", "font-weight:bold"); jQuery("#sb_popular_wrapper'.$suffix.'").html("'.addslashes($output['series']).'")};';
 	$jscript .= 'if (jQuery.getSbCookie() == "sermons") { jQuery("#popular_sermons_trigger'.$suffix.'").attr("style", "font-weight:bold"); jQuery("#sb_popular_wrapper'.$suffix.'").html("'.addslashes($output['sermons']).'")};';
-	echo '<p>'.implode ($trigger, ' | ').'</p>';
-	echo '<div id="sb_popular_wrapper'.$suffix.'">'.current($output).'</div>';
+	echo '<p>'.implode (' | ', $trigger).'</p>';
+	echo '<div id="sb_popular_wrapper'.$suffix.'">'.$first_output.'</div>';
 	echo '<script type="text/javascript">jQuery.setSbCookie = function (value) {
 											document.cookie = "sb_popular="+encodeURIComponent(value);
 										 };</script>';
@@ -327,19 +333,21 @@ function sb_page_title($title) {
 //Downloads external webpage. Used to add Bible passages to sermon page.
 function sb_download_page ($page_url, $headers = array()) {
 	$response = wp_remote_get($page_url, array ('headers' => $headers));
-	if (is_array ($response)) {
-		return $response['body'];
-	}
-			}
+	if (is_wp_error($response) || wp_remote_retrieve_response_code($response) != 200)
+		return '';
+	return wp_remote_retrieve_body($response);
+}
 
 // Returns human friendly Bible reference (e.g. John 3:1-16, not John 3:1-John 3:16)
 function sb_tidy_reference ($start, $end, $add_link = FALSE) {
-	if (!trim($start['book'])) {
+	if (!is_array($start) || !is_array($end) || empty($start['book']) || empty($end['book'])) {
 		return "";
 	}
 	$translated_books = array_combine(sb_get_default('eng_bible_books'), sb_get_default('bible_books'));
-	$start_book = $translated_books[trim($start['book'])];
-	$end_book = $translated_books[trim($end['book'])];
+	$start_book = trim($start['book']);
+	$end_book = trim($end['book']);
+	$start_book = isset($translated_books[$start_book]) ? $translated_books[$start_book] : $start_book;
+	$end_book = isset($translated_books[$end_book]) ? $translated_books[$end_book] : $end_book;
 	$start_chapter = trim($start['chapter']);
 	$end_chapter = trim($end['chapter']);
 	$start_verse = trim($start['verse']);
@@ -388,21 +396,25 @@ function sb_add_bible_text ($start, $end, $version) {
 function sb_add_esv_text ($start, $end) {
 	$api_key = sb_get_option('esv_api_key');
 	if ($api_key) {
-		$header = 'Authorization: Token '.$api_key;
+		$header = array('Authorization' => 'Token '.$api_key);
 		$esv_url = 'https://api.esv.org/v3/passage/html?q='.rawurlencode(sb_tidy_reference ($start, $end)).'&include-headings=false&include-footnotes=false';
 		$api_body = sb_download_page ($esv_url, $header);
 		$decode = json_decode ($api_body);
 		if (is_object($decode) && isset($decode->passages) && is_array($decode->passages)) {
 			return implode ('', $decode->passages);
-}
-	} else {
-		return sb_add_bible_text($start, $end, 'kjv');
+		}
 	}
+	return sb_add_other_bibles ($start, $end, 'kjv');
 }
 
-// Converts XML string to object
+// Converts XML string to object. Returns false if the string isn't valid XML.
 function sb_get_xml ($content) {
-    $xml = new SimpleXMLElement($content);
+	if (!is_string($content) || trim($content) === '')
+		return false;
+	$previous = libxml_use_internal_errors(true);
+	$xml = simplexml_load_string($content, 'SimpleXMLElement', LIBXML_NONET);
+	libxml_clear_errors();
+	libxml_use_internal_errors($previous);
 	return $xml;
 }
 
@@ -410,8 +422,10 @@ function sb_get_xml ($content) {
 function sb_add_net_text ($start, $end) {
 	$reference = str_replace(' ', '+', sb_tidy_reference ($start, $end));
 	$old_chapter = $start['chapter'];
-	$net_url = "http://labs.bible.org/api/xml/verse.php?passage={$reference}";
+	$net_url = "https://labs.bible.org/api/xml/verse.php?passage={$reference}";
 	$xml = sb_get_xml(sb_download_page($net_url.'&formatting=para'));
+	if (!$xml)
+		return sb_add_other_bibles ($start, $end, 'net');
 	$output='';
 	$items = array();
 	$items = $xml->item;
@@ -434,31 +448,14 @@ function sb_add_net_text ($start, $end) {
 	return "<div class=\"net\">\r<h2>".sb_tidy_reference ($start, $end)."</h2><p>{$output} (<a href=\"http://net.bible.org/?{$reference}\">NET Bible</a>)</p></div>";
 }
 
-//Returns Bible text using SermonBrowser's own API
+//Returns just the reference for Bible versions whose text is no longer available.
+//SermonBrowser's own Bible API (api.preachingcentral.com) has closed, and its domain no longer exists.
+//It isn't called any more, because whoever registered that domain next would control HTML on this site.
 function sb_add_other_bibles ($start, $end, $version) {
-	if ($version == 'hnv')
-		return '<div class="'.$version.'"><p>Sorry, the Hebrew Names Version is no longer available.</p></div>';
-	$reference = str_replace(' ', '+', sb_tidy_reference ($start, $end));
-	$reference = str_replace('Psalm+', 'Psalms+', $reference);		//Fix for API "Psalms" vs "Psalm"
-	$old_chapter = $start['chapter'];
-	$url = "http://api.preachingcentral.com/bible.php?passage={$reference}&version={$version}";
-	$xml = sb_get_xml(sb_download_page($url));
-	$output='';
-	$items = array();
-	$items = $xml->range->item;
-	if ($xml->range->item)
-		foreach ($xml->range->item as $item) {
-			if ($item->text != '[[EMPTY]]') {
-				if ($old_chapter == $item->chapter) {
-					$output .= " <span class=\"verse-num\">{$item->verse}</span>";
-				} else {
-					$output .= " <span class=\"chapter-num\">{$item->chapter}:{$item->verse}</span> ";
-					$old_chapter = strval($item->chapter);
-				}
-				$output .=	 $item->text;
-			}
-		}
-	return '<div class="'.$version.'"><h2>'.sb_tidy_reference ($start, $end). '</h2><p>'.$output.' (<a href="http://biblepro.bibleocean.com/dox/default.aspx">'. strtoupper($version). '</a>)</p></div>';
+	$reference = sb_tidy_reference ($start, $end);
+	if ($reference == '')
+		return '';
+	return '<div class="'.esc_attr($version).'"><h2>'.$reference.'</h2></div>';
 }
 
 //Adds edit sermon link if current user has edit rights
@@ -476,12 +473,16 @@ function sb_build_url($arr, $clear = false) {
 	// Word list for URL building purpose
 	$wl = array('preacher', 'title', 'date', 'enddate', 'series', 'service', 'sortby', 'dir', 'book', 'stag', 'podcast');
 	$foo = array_merge((array) $_GET, (array) $_POST, $arr);
+	$bar = array();
 	foreach ($foo as $k => $v) {
+		if (!is_scalar($v))
+			continue;
+		$k = (string) $k;
 		if (in_array($k, array_keys($arr)) || (in_array($k, $wl) && !$clear)) {
 			$bar[] = rawurlencode($k).'='.rawurlencode($v);
 		}
 	}
-	if (isset($bar)) {
+	if ($bar) {
 			return esc_url(sb_display_url().sb_query_char().implode('&', $bar));
 	}
 	else {
@@ -581,6 +582,7 @@ function sb_print_tags($tags) {
 //Prints tag cloud
 function sb_print_tag_clouds($minfont=80, $maxfont=150) {
 	global $wpdb;
+	$cnt = $out = array();
 	$rawtags = $wpdb->get_results("SELECT name FROM {$wpdb->prefix}sb_tags as t RIGHT JOIN {$wpdb->prefix}sb_sermons_tags as st ON t.id = st.tag_id");
 	foreach ($rawtags as $tag) {
 		if (isset($cnt[$tag->name]))
@@ -589,6 +591,8 @@ function sb_print_tag_clouds($minfont=80, $maxfont=150) {
 			$cnt[$tag->name] = 1;
 	}
 	unset($cnt['']);
+	if (!$cnt)
+		return;
 	$fontrange = $maxfont - $minfont;
 	$maxcnt = 0;
 	$mincnt = 1000000;
@@ -612,7 +616,7 @@ function sb_print_tag_clouds($minfont=80, $maxfont=150) {
 function sb_print_next_page_link($limit = 0) {
 	global $record_count;
 	if ($limit == 0)
-		$limit = sb_get_option('sermons_per_page');
+		$limit = sb_sermons_per_page();
 	$current = isset($_REQUEST['pagenum']) ? (int) $_REQUEST['pagenum'] : 1;
 	if ($current < ceil($record_count / $limit)) {
 		$url = sb_build_url(array('pagenum' => ++$current), false);
@@ -622,7 +626,7 @@ function sb_print_next_page_link($limit = 0) {
 
 //Prints link to previous page
 function sb_print_prev_page_link($limit = 0) {
-	if ($limit == 0) $limit = sb_get_option('sermons_per_page');
+	if ($limit == 0) $limit = sb_sermons_per_page();
 	$current = isset($_REQUEST['pagenum']) ? (int) $_REQUEST['pagenum'] : 1;
 	if ($current > 1) {
 		$url = sb_build_url(array('pagenum' => --$current), false);
@@ -634,7 +638,7 @@ function sb_print_prev_page_link($limit = 0) {
 function sb_print_url($url) {
 	require (SB_INCLUDES_DIR.'/filetypes.php');
 	$pathinfo = pathinfo($url);
-	$ext = $pathinfo['extension'];
+	$ext = isset($pathinfo['extension']) ? $pathinfo['extension'] : '';
 	if ((substr($url,0,7) == "http://") or (substr($url,0,8) == 'https://'))
 		$url=sb_display_url().sb_query_char(FALSE).'show&url='.rawurlencode($url);
 	else
@@ -686,7 +690,7 @@ function sb_print_code($code) {
 
 //Prints preacher description
 function sb_print_preacher_description($sermon) {
-	if (strlen($sermon->preacher_description)>0) {
+	if (!empty($sermon->preacher_description)) {
 		echo "<div class='preacher-description'><span class='about'>" . __('About', 'sermon-browser').' '.stripslashes($sermon->preacher).': </span>';
 		echo "<span class='description'>".stripslashes($sermon->preacher_description)."</span></div>";
 	}
@@ -729,7 +733,7 @@ function sb_print_sameday_sermon_link($sermon) {
 	$output = array();
 	foreach ($same as $cur)
 		$output[] = '<a href="'.sb_print_sermon_link($cur, false).'">'.stripslashes($cur->title).'</a>';
-	echo implode($output, ', ');
+	echo implode(', ', $output);
 }
 
 //Gets single sermon from the database
@@ -755,8 +759,8 @@ function sb_get_single_sermon($id) {
 		}
 		foreach ($stuff as $cur)
 			${$cur->type}[] = $cur->name;
-		$sermon->start = unserialize($sermon->start);
-		$sermon->end = unserialize($sermon->end);
+		$sermon->start = sb_unserialize_passages($sermon->start);
+		$sermon->end = sb_unserialize_passages($sermon->end);
 		return array(
 			'Sermon' => $sermon,
 			'Files' => $file,
@@ -804,6 +808,8 @@ function sb_print_filter_line ($id, $results, $filter, $display, $max_num = 7) {
 function sb_print_date_filter_line ($dates) {
 	global $more_applied;
 	$date_output = "<div id = \"dates\" class=\"filter\">\r<span class=\"filter-heading\">".__('Date', 'sermon-browser').":</span> \r";
+	if (!$dates)
+		return;
 	$first = $dates[0];
 	$last = end($dates);
 	$count = 0;
@@ -816,7 +822,7 @@ function sb_print_date_filter_line ($dates) {
 				if ($date->month != $previous_month) {
 					if ($count != 0)
 						$date_output .= '('.$count.'), ';
-					$date_output .= '<a href="'.sb_build_url(Array ('date' => $date->year.'-'.$date->month.'-01', 'enddate' => $date->year.'-'.$date->month.'-31'), false).'">'.strftime('%B', strtotime("{$date->year}-{$date->month}-{$date->day}")).'</a> ';
+					$date_output .= '<a href="'.sb_build_url(Array ('date' => $date->year.'-'.$date->month.'-01', 'enddate' => $date->year.'-'.$date->month.'-31'), false).'">'.date_i18n('F', strtotime("{$date->year}-{$date->month}-{$date->day}")).'</a> ';
 					$previous_month = $date->month;
 					$count = 1;
 				} else
@@ -848,8 +854,8 @@ function sb_url_minus_parameter ($param1, $param2='') {
 	$existing_params = array_merge((array) $_GET, (array) $_POST);
 	$returned_query = array();
 	foreach (array_keys($existing_params) as $query) {
-		if (in_array($query, $filter_options) && $query != $param1 && $query != $param2) {
-			$returned_query[] = "{$query}={$existing_params[$query]}";
+		if (is_scalar($existing_params[$query]) && in_array($query, $filter_options) && $query != $param1 && $query != $param2) {
+			$returned_query[] = rawurlencode($query).'='.rawurlencode(wp_unslash($existing_params[$query]));
 		}
 	}
 	if (count($returned_query) > 0)
@@ -895,10 +901,12 @@ function sb_print_filters($filter) {
 						$output .= "\r, ";
 					if ($filter_option == 'date') {
 						$output .= '<strong>'.__('Date', 'sermon-browser').'</strong>:&nbsp;';
-						if (substr($_REQUEST['date'],0,4) == substr($_REQUEST['enddate'],0,4))
-							$output .= (int)substr($_REQUEST['date'],0,4).'&nbsp;(<a href="'.sb_url_minus_parameter('date', 'enddate').'">x</a>)';
-						if (substr($_REQUEST['date'],5,2) == substr($_REQUEST['enddate'],5,2))
-							$output .= ', '.strftime('%B', strtotime($_REQUEST['date'])).' (<a href="'.sb_build_url(Array ('date' => (int)substr($_REQUEST['date'],0,4).'-01-01', 'enddate' => (int)substr($_REQUEST['date'],0,4).'-12-31'), false).'">x</a>)';
+						$request_date = sanitize_text_field($_REQUEST['date']);
+						$request_enddate = isset($_REQUEST['enddate']) ? sanitize_text_field($_REQUEST['enddate']) : '';
+						if (substr($request_date,0,4) == substr($request_enddate,0,4))
+							$output .= (int)substr($request_date,0,4).'&nbsp;(<a href="'.sb_url_minus_parameter('date', 'enddate').'">x</a>)';
+						if (substr($request_date,5,2) == substr($request_enddate,5,2))
+							$output .= ', '.date_i18n('F', strtotime($request_date)).' (<a href="'.sb_build_url(Array ('date' => (int)substr($request_date,0,4).'-01-01', 'enddate' => (int)substr($request_date,0,4).'-12-31'), false).'">x</a>)';
 					} else {
 						$output .= '<strong>'.__(ucwords($filter_option), 'sermon-browser').'</strong>:&nbsp;*'.$filter_option.'*';
 						$output .= '&nbsp;(<a href="'.sb_url_minus_parameter($filter_option).'">x</a>)';

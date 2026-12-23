@@ -2,7 +2,7 @@
 // Outputs sermon-browser styles as a CSS file
 
 header('Content-Type: text/css');
-$lastModifiedDate = sb_get_option('style_date_modified');
+$lastModifiedDate = (int) sb_get_option('style_date_modified');
 if (isset($_SERVER['HTTP_IF_MODIFIED_SINCE']) && strtotime($_SERVER['HTTP_IF_MODIFIED_SINCE']) >= $lastModifiedDate) {
 	if (php_sapi_name()=='CGI') {
 		Header("Status: 304 Not Modified");
